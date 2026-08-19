@@ -358,21 +358,17 @@
 
   <script>
     (() => {
-      const DEFAULT_WORK_COUNT = 15;
+      // ВСТАВЬТЕ СЮДА URL GOOGLE APPS SCRIPT WEB APP, который заканчивается на /exec
+      // Пример: https://script.google.com/macros/s/AAAA.../exec
+      const BACKEND_URL = 'PASTE_YOUR_APPS_SCRIPT_EXEC_URL_HERE';
+
+      const FALLBACK_WORK_COUNT = 15;
+      const FALLBACK_TITLE = 'Мемы по Spec Ops The Line';
       const MAX_WORK_COUNT = 200;
-      const DEFAULT_TITLE = 'Мемы по Spec Ops The Line';
 
       const tg = window.Telegram && window.Telegram.WebApp
         ? window.Telegram.WebApp
         : null;
-
-      const params = new URLSearchParams(window.location.search);
-      const requestedCount = Number.parseInt(params.get('works') || '', 10);
-      const workCount = Number.isInteger(requestedCount)
-        ? Math.min(Math.max(requestedCount, 1), MAX_WORK_COUNT)
-        : DEFAULT_WORK_COUNT;
-
-      const pollTitle = (params.get('title') || DEFAULT_TITLE).slice(0, 120);
 
       const worksEl = document.getElementById('works');
       const okButton = document.getElementById('okButton');
@@ -387,59 +383,32 @@
 
       let selectedWorkId = null;
       let sending = false;
-
-      pollTitleEl.textContent = pollTitle;
+      let votingOpen = true;
+      let currentWorkCount = FALLBACK_WORK_COUNT;
 
       if (tg) {
         tg.ready();
         tg.expand();
-
-        // На новых клиентах Telegram это не дает случайно "смахнуть" Mini App
-        // при прокрутке длинного списка.
         if (typeof tg.disableVerticalSwipes === 'function') {
           tg.disableVerticalSwipes();
         }
       }
 
-      for (let i = 1; i <= workCount; i += 1) {
-        const label = document.createElement('label');
-        label.className = 'work';
-
-        const input = document.createElement('input');
-        input.type = 'radio';
-        input.name = 'work';
-        input.value = String(i);
-        input.setAttribute('aria-label', `Работа №${i}`);
-
-        const radio = document.createElement('span');
-        radio.className = 'radio';
-        radio.setAttribute('aria-hidden', 'true');
-
-        const text = document.createElement('span');
-        text.className = 'work-text';
-        text.textContent = `Работа №${i}`;
-
-        input.addEventListener('change', () => {
-          selectedWorkId = i;
-          okButton.disabled = false;
-          setStatus('Один участник — один голос. После отправки изменить выбор нельзя.');
-        });
-
-        label.append(input, radio, text);
-        worksEl.appendChild(label);
+      // Main Mini App получает подписанный Telegram.WebApp.initData.
+      // ID/username из initDataUnsafe здесь НЕ используются как доверенные данные.
+      // Сервер проверит подпись initData с BOT_TOKEN и только потом извлечет пользователя.
+      if (!tg || !tg.initData) {
+        setStatus('Откройте голосование через Mini App в Telegram.', true);
+        okButton.disabled = true;
       }
 
+      loadConfig();
+
       okButton.addEventListener('click', () => {
-        if (!selectedWorkId || sending) return;
+        if (!selectedWorkId || sending || !votingOpen) return;
 
-        if (!tg || typeof tg.sendData !== 'function') {
-          setStatus('Откройте голосование через кнопку в Telegram-боте.', true);
-          return;
-        }
-
-        // Если страницу открыли как обычный сайт, Telegram не даст корректную сессию Mini App.
-        if (!tg.initData) {
-          setStatus('Эта страница должна быть открыта из Telegram-бота.', true);
+        if (!tg || !tg.initData) {
+          setStatus('Нет подтвержденной Telegram-сессии Mini App.', true);
           return;
         }
 
@@ -454,43 +423,155 @@
         if (event.target === overlay) closeConfirm();
       });
 
-      confirmYes.addEventListener('click', () => {
-        if (!selectedWorkId || sending) return;
+      confirmYes.addEventListener('click', submitVote);
+      cancelButton.addEventListener('click', closeApp);
+      closeButton.addEventListener('click', closeApp);
+
+      window.__sotlConfigCallback = (result) => {
+        if (!result || !result.ok) {
+          renderWorks(FALLBACK_WORK_COUNT);
+          pollTitleEl.textContent = FALLBACK_TITLE;
+          setStatus('Не удалось получить настройки сервера. Попробуйте открыть Mini App заново.', true);
+          return;
+        }
+
+        const count = Number(result.work_count);
+        currentWorkCount = Number.isInteger(count)
+          ? Math.min(Math.max(count, 1), MAX_WORK_COUNT)
+          : FALLBACK_WORK_COUNT;
+
+        pollTitleEl.textContent = String(result.poll_title || FALLBACK_TITLE).slice(0, 120);
+        votingOpen = result.voting_open === true;
+        renderWorks(currentWorkCount);
+
+        if (!votingOpen) {
+          okButton.disabled = true;
+          setStatus('Голосование закрыто.', true);
+        } else {
+          setStatus('Один участник — один голос. После отправки изменить выбор нельзя.');
+        }
+      };
+
+      window.__sotlVoteCallback = (result) => {
+        sending = false;
+        cancelButton.disabled = false;
+        closeButton.disabled = false;
+
+        if (!result) {
+          okButton.disabled = !selectedWorkId;
+          setStatus('Сервер не вернул ответ. Попробуйте еще раз.', true);
+          return;
+        }
+
+        if (result.ok) {
+          okButton.disabled = true;
+          setStatus(`${result.message || 'Голос принят.'} ${result.voted_at ? result.voted_at + ' МСК' : ''}`.trim());
+          if (tg && tg.HapticFeedback) {
+            try { tg.HapticFeedback.notificationOccurred('success'); } catch (_) {}
+          }
+          window.setTimeout(() => {
+            try { if (tg) tg.close(); } catch (_) {}
+          }, 1400);
+          return;
+        }
+
+        okButton.disabled = !selectedWorkId;
+        setStatus(result.message || 'Голос не принят.', true);
+        if (tg && tg.HapticFeedback) {
+          try { tg.HapticFeedback.notificationOccurred('error'); } catch (_) {}
+        }
+      };
+
+      function loadConfig() {
+        if (!isBackendConfigured()) {
+          renderWorks(FALLBACK_WORK_COUNT);
+          pollTitleEl.textContent = FALLBACK_TITLE;
+          setStatus('В index.html не указан BACKEND_URL.', true);
+          okButton.disabled = true;
+          return;
+        }
+
+        jsonp('config', '__sotlConfigCallback', {});
+      }
+
+      function renderWorks(count) {
+        worksEl.replaceChildren();
+        selectedWorkId = null;
+        okButton.disabled = true;
+
+        for (let i = 1; i <= count; i += 1) {
+          const label = document.createElement('label');
+          label.className = 'work';
+
+          const input = document.createElement('input');
+          input.type = 'radio';
+          input.name = 'work';
+          input.value = String(i);
+          input.setAttribute('aria-label', `Работа №${i}`);
+
+          const radio = document.createElement('span');
+          radio.className = 'radio';
+          radio.setAttribute('aria-hidden', 'true');
+
+          const text = document.createElement('span');
+          text.className = 'work-text';
+          text.textContent = `Работа №${i}`;
+
+          input.addEventListener('change', () => {
+            selectedWorkId = i;
+            okButton.disabled = !votingOpen;
+            setStatus('Один участник — один голос. После отправки изменить выбор нельзя.');
+          });
+
+          label.append(input, radio, text);
+          worksEl.appendChild(label);
+        }
+      }
+
+      function submitVote() {
+        if (!selectedWorkId || sending || !tg || !tg.initData) return;
 
         sending = true;
         closeConfirm();
         okButton.disabled = true;
         cancelButton.disabled = true;
         closeButton.disabled = true;
-        setStatus('Отправляем голос…');
+        setStatus('Проверяем Telegram и отправляем голос…');
 
-        const payload = JSON.stringify({
-          action: 'vote',
-          work_id: selectedWorkId
-        });
-
-        // ВАЖНО:
-        // Мы НЕ передаем user_id/username из браузера.
-        // Telegram сам доставит данные боту, а сервер возьмет реальный message.from.
-        try {
-          tg.sendData(payload);
-
-          // sendData обычно закрывает Mini App сам.
-          // Это лишь запасной вариант для клиентов, где окно осталось открытым.
-          window.setTimeout(() => {
-            try { tg.close(); } catch (_) {}
-          }, 350);
-        } catch (error) {
+        jsonp('vote', '__sotlVoteCallback', {
+          work_id: String(selectedWorkId),
+          init_data: tg.initData
+        }, () => {
           sending = false;
-          okButton.disabled = false;
           cancelButton.disabled = false;
           closeButton.disabled = false;
-          setStatus('Не удалось отправить голос. Попробуйте еще раз.', true);
-        }
-      });
+          okButton.disabled = !selectedWorkId;
+          setStatus('Не удалось связаться с сервером. Попробуйте еще раз.', true);
+        });
+      }
 
-      cancelButton.addEventListener('click', closeApp);
-      closeButton.addEventListener('click', closeApp);
+      function jsonp(action, callbackName, extraParams, onError) {
+        const script = document.createElement('script');
+        const query = new URLSearchParams({
+          action,
+          callback: callbackName,
+          _: String(Date.now()),
+          ...extraParams
+        });
+
+        script.src = `${BACKEND_URL}?${query.toString()}`;
+        script.async = true;
+        script.onload = () => script.remove();
+        script.onerror = () => {
+          script.remove();
+          if (typeof onError === 'function') onError();
+        };
+        document.head.appendChild(script);
+      }
+
+      function isBackendConfigured() {
+        return /^https:\/\/script\.google\.com\/macros\/s\/.+\/exec$/.test(BACKEND_URL);
+      }
 
       function closeConfirm() {
         overlay.classList.remove('open');
@@ -502,7 +583,6 @@
           tg.close();
           return;
         }
-
         window.close();
       }
 
