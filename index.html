@@ -1,0 +1,516 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="color-scheme" content="dark">
+  <title>Голосование</title>
+
+  <!-- Официальный Telegram WebApp SDK -->
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+
+  <style>
+    :root {
+      --page: #404040;
+      --panel: #858585;
+      --panel-2: #767676;
+      --panel-3: #7b7b7b;
+      --light: #c0c0bf;
+      --mid: #bbbbbb;
+      --dark: #454545;
+      --radio-bg: #5a5a5a;
+      --text: #ffffff;
+      --muted: rgba(255, 255, 255, .75);
+      --danger: #ececec;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html,
+    body {
+      margin: 0;
+      width: 100%;
+      min-height: 100%;
+      background: var(--page);
+      color: var(--text);
+      font-family: Tahoma, Geneva, Verdana, sans-serif;
+      overscroll-behavior: none;
+    }
+
+    body {
+      min-height: 100dvh;
+      display: grid;
+      place-items: center;
+      padding:
+        max(14px, env(safe-area-inset-top))
+        max(14px, env(safe-area-inset-right))
+        max(14px, env(safe-area-inset-bottom))
+        max(14px, env(safe-area-inset-left));
+    }
+
+    .dialog {
+      width: min(92vw, 390px);
+      max-height: min(88dvh, 650px);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      padding: 15px 16px;
+      background: var(--panel);
+      border-radius: 10px;
+      box-shadow: 0 12px 40px rgba(0, 0, 0, .22);
+    }
+
+    .titlebar {
+      min-height: 28px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .window-title {
+      font-size: 15px;
+      line-height: 1;
+      font-weight: 700;
+      letter-spacing: .01em;
+      user-select: none;
+    }
+
+    .close {
+      width: 30px;
+      height: 30px;
+      flex: 0 0 30px;
+      display: grid;
+      place-items: center;
+      border: 0;
+      padding: 0;
+      background: transparent;
+      color: rgba(0, 0, 0, .48);
+      font: 28px/1 Arial, sans-serif;
+      cursor: pointer;
+    }
+
+    .close:active {
+      transform: translateY(1px);
+    }
+
+    .content {
+      min-height: 0;
+      display: flex;
+      flex: 1 1 auto;
+      flex-direction: column;
+    }
+
+    .tab {
+      min-height: 40px;
+      display: flex;
+      align-items: center;
+      padding: 8px 12px;
+      border-top: 1px solid var(--light);
+      border-left: 1px solid var(--light);
+      box-shadow: inset -1px 0 0 var(--dark);
+      font-size: 16px;
+      line-height: 1.25;
+      letter-spacing: .02em;
+      background: rgba(120, 120, 119, .01);
+    }
+
+    .box {
+      min-height: 0;
+      flex: 1 1 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 12px;
+      background: var(--panel-2);
+      border-top: 1px solid var(--light);
+      border-left: 1px solid var(--light);
+      box-shadow: inset -1px -1px 0 var(--dark);
+    }
+
+    .section-label {
+      font-size: 16px;
+      line-height: 1.2;
+      letter-spacing: .02em;
+      user-select: none;
+    }
+
+    .works-scroll {
+      min-height: 0;
+      flex: 1 1 auto;
+      overflow-y: auto;
+      scrollbar-gutter: stable;
+      padding: 2px 4px 2px 1px;
+      overscroll-behavior: contain;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .works {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .work {
+      min-height: 38px;
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      padding: 6px 5px;
+      cursor: pointer;
+      user-select: none;
+      touch-action: manipulation;
+    }
+
+    .work:active {
+      background: rgba(255, 255, 255, .04);
+    }
+
+    .work input {
+      position: absolute;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .radio {
+      width: 20px;
+      height: 20px;
+      flex: 0 0 20px;
+      position: relative;
+      background: var(--radio-bg);
+      border-radius: 6px;
+      border-top: 2px solid #555553;
+      border-left: 2px solid #555553;
+      border-right: 2px solid var(--light);
+      border-bottom: 2px solid var(--light);
+    }
+
+    .radio::after {
+      content: "";
+      position: absolute;
+      inset: 4px;
+      background: #fff;
+      border-radius: 2px;
+      opacity: 0;
+    }
+
+    .work input:checked + .radio::after {
+      opacity: 1;
+    }
+
+    .work-text {
+      font-size: 17px;
+      line-height: 1.2;
+      letter-spacing: .01em;
+    }
+
+    .status {
+      min-height: 18px;
+      font-size: 12px;
+      line-height: 1.25;
+      color: var(--muted);
+    }
+
+    .status.error {
+      color: var(--danger);
+      font-weight: 700;
+    }
+
+    .actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+    }
+
+    .win-button {
+      min-width: 88px;
+      min-height: 38px;
+      padding: 7px 12px;
+      border: 0;
+      border-right: 1px solid var(--dark);
+      border-bottom: 1px solid var(--dark);
+      box-shadow: inset 1px 1px 0 var(--mid);
+      background: var(--panel-3);
+      color: var(--text);
+      font: 16px/1.2 Tahoma, Geneva, Verdana, sans-serif;
+      text-align: left;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+
+    .win-button:active:not(:disabled) {
+      box-shadow: inset 1px 1px 0 var(--dark);
+      transform: translate(1px, 1px);
+    }
+
+    .win-button:disabled {
+      opacity: .45;
+      cursor: default;
+    }
+
+    .overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 20;
+      display: none;
+      place-items: center;
+      padding:
+        max(16px, env(safe-area-inset-top))
+        max(16px, env(safe-area-inset-right))
+        max(16px, env(safe-area-inset-bottom))
+        max(16px, env(safe-area-inset-left));
+      background: rgba(0, 0, 0, .42);
+    }
+
+    .overlay.open {
+      display: grid;
+    }
+
+    .confirm {
+      width: min(88vw, 340px);
+      padding: 15px;
+      background: var(--panel);
+      border-radius: 8px;
+      box-shadow: 0 14px 44px rgba(0, 0, 0, .32);
+    }
+
+    .confirm-title {
+      margin: 0 0 10px;
+      font-size: 15px;
+      font-weight: 700;
+    }
+
+    .confirm-text {
+      margin: 0 0 15px;
+      font-size: 15px;
+      line-height: 1.4;
+    }
+
+    .confirm .actions {
+      justify-content: flex-end;
+    }
+
+    @media (max-width: 360px) {
+      .dialog {
+        width: 96vw;
+        padding: 12px;
+      }
+
+      .work-text {
+        font-size: 16px;
+      }
+
+      .win-button {
+        min-width: 82px;
+      }
+    }
+
+    @media (min-width: 700px) {
+      .dialog {
+        width: 420px;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <main class="dialog" role="dialog" aria-labelledby="windowTitle">
+    <header class="titlebar">
+      <div class="window-title" id="windowTitle">ГОЛОСОВАНИЕ</div>
+      <button class="close" id="closeButton" type="button" aria-label="Закрыть">×</button>
+    </header>
+
+    <section class="content">
+      <div class="tab" id="pollTitle">Мемы по Spec Ops The Line</div>
+
+      <div class="box">
+        <div class="section-label">Работы</div>
+
+        <div class="works-scroll">
+          <div class="works" id="works"></div>
+        </div>
+
+        <div class="status" id="status" aria-live="polite">
+          Один участник — один голос. После отправки изменить выбор нельзя.
+        </div>
+      </div>
+    </section>
+
+    <footer class="actions">
+      <button class="win-button" id="okButton" type="button" disabled>ОК</button>
+      <button class="win-button" id="cancelButton" type="button">Отмена</button>
+    </footer>
+  </main>
+
+  <div class="overlay" id="confirmOverlay" aria-hidden="true">
+    <div class="confirm" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle">
+      <div class="confirm-title" id="confirmTitle">Подтвердить голос?</div>
+      <p class="confirm-text" id="confirmText"></p>
+      <div class="actions">
+        <button class="win-button" id="confirmYes" type="button">Да</button>
+        <button class="win-button" id="confirmNo" type="button">Нет</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      const DEFAULT_WORK_COUNT = 15;
+      const MAX_WORK_COUNT = 200;
+      const DEFAULT_TITLE = 'Мемы по Spec Ops The Line';
+
+      const tg = window.Telegram && window.Telegram.WebApp
+        ? window.Telegram.WebApp
+        : null;
+
+      const params = new URLSearchParams(window.location.search);
+      const requestedCount = Number.parseInt(params.get('works') || '', 10);
+      const workCount = Number.isInteger(requestedCount)
+        ? Math.min(Math.max(requestedCount, 1), MAX_WORK_COUNT)
+        : DEFAULT_WORK_COUNT;
+
+      const pollTitle = (params.get('title') || DEFAULT_TITLE).slice(0, 120);
+
+      const worksEl = document.getElementById('works');
+      const okButton = document.getElementById('okButton');
+      const cancelButton = document.getElementById('cancelButton');
+      const closeButton = document.getElementById('closeButton');
+      const statusEl = document.getElementById('status');
+      const pollTitleEl = document.getElementById('pollTitle');
+      const overlay = document.getElementById('confirmOverlay');
+      const confirmText = document.getElementById('confirmText');
+      const confirmYes = document.getElementById('confirmYes');
+      const confirmNo = document.getElementById('confirmNo');
+
+      let selectedWorkId = null;
+      let sending = false;
+
+      pollTitleEl.textContent = pollTitle;
+
+      if (tg) {
+        tg.ready();
+        tg.expand();
+
+        // На новых клиентах Telegram это не дает случайно "смахнуть" Mini App
+        // при прокрутке длинного списка.
+        if (typeof tg.disableVerticalSwipes === 'function') {
+          tg.disableVerticalSwipes();
+        }
+      }
+
+      for (let i = 1; i <= workCount; i += 1) {
+        const label = document.createElement('label');
+        label.className = 'work';
+
+        const input = document.createElement('input');
+        input.type = 'radio';
+        input.name = 'work';
+        input.value = String(i);
+        input.setAttribute('aria-label', `Работа №${i}`);
+
+        const radio = document.createElement('span');
+        radio.className = 'radio';
+        radio.setAttribute('aria-hidden', 'true');
+
+        const text = document.createElement('span');
+        text.className = 'work-text';
+        text.textContent = `Работа №${i}`;
+
+        input.addEventListener('change', () => {
+          selectedWorkId = i;
+          okButton.disabled = false;
+          setStatus('Один участник — один голос. После отправки изменить выбор нельзя.');
+        });
+
+        label.append(input, radio, text);
+        worksEl.appendChild(label);
+      }
+
+      okButton.addEventListener('click', () => {
+        if (!selectedWorkId || sending) return;
+
+        if (!tg || typeof tg.sendData !== 'function') {
+          setStatus('Откройте голосование через кнопку в Telegram-боте.', true);
+          return;
+        }
+
+        // Если страницу открыли как обычный сайт, Telegram не даст корректную сессию Mini App.
+        if (!tg.initData) {
+          setStatus('Эта страница должна быть открыта из Telegram-бота.', true);
+          return;
+        }
+
+        confirmText.textContent =
+          `Вы выбрали «Работа №${selectedWorkId}». После отправки изменить голос нельзя.`;
+        overlay.classList.add('open');
+        overlay.setAttribute('aria-hidden', 'false');
+      });
+
+      confirmNo.addEventListener('click', closeConfirm);
+      overlay.addEventListener('click', (event) => {
+        if (event.target === overlay) closeConfirm();
+      });
+
+      confirmYes.addEventListener('click', () => {
+        if (!selectedWorkId || sending) return;
+
+        sending = true;
+        closeConfirm();
+        okButton.disabled = true;
+        cancelButton.disabled = true;
+        closeButton.disabled = true;
+        setStatus('Отправляем голос…');
+
+        const payload = JSON.stringify({
+          action: 'vote',
+          work_id: selectedWorkId
+        });
+
+        // ВАЖНО:
+        // Мы НЕ передаем user_id/username из браузера.
+        // Telegram сам доставит данные боту, а сервер возьмет реальный message.from.
+        try {
+          tg.sendData(payload);
+
+          // sendData обычно закрывает Mini App сам.
+          // Это лишь запасной вариант для клиентов, где окно осталось открытым.
+          window.setTimeout(() => {
+            try { tg.close(); } catch (_) {}
+          }, 350);
+        } catch (error) {
+          sending = false;
+          okButton.disabled = false;
+          cancelButton.disabled = false;
+          closeButton.disabled = false;
+          setStatus('Не удалось отправить голос. Попробуйте еще раз.', true);
+        }
+      });
+
+      cancelButton.addEventListener('click', closeApp);
+      closeButton.addEventListener('click', closeApp);
+
+      function closeConfirm() {
+        overlay.classList.remove('open');
+        overlay.setAttribute('aria-hidden', 'true');
+      }
+
+      function closeApp() {
+        if (tg && typeof tg.close === 'function') {
+          tg.close();
+          return;
+        }
+
+        window.close();
+      }
+
+      function setStatus(text, isError = false) {
+        statusEl.textContent = text;
+        statusEl.classList.toggle('error', isError);
+      }
+    })();
+  </script>
+</body>
+</html>
